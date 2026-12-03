@@ -1,0 +1,388 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+    <title>仮付け良否判定カメラv7</title>
+    <link rel="icon" type="image/png" href="favicon_64px.png">
+    <style>
+        :root {
+            --background-color: #f0f2f5;
+            --text-color-dark: #2c3e50;
+            --text-color-light: #fff;
+            --border-color: #d1d5db;
+            --icon-color: #374151;
+            --button-active-bg: #e5e7eb;
+        }
+        html, body {
+            margin: 0; padding: 0; width: 100%; height: 100dvh;
+            overflow: hidden; background-color: var(--background-color);
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+            overscroll-behavior-y: contain;
+        }
+        .app-container {
+            width: 100%; height: 100%; display: flex; flex-direction: column;
+            align-items: center; box-sizing: border-box;
+        }
+        .main-content {
+            flex-grow: 1; display: flex; flex-direction: column;
+            align-items: center; justify-content: center;
+            width: 100%; padding: 20px;
+            box-sizing: border-box;
+        }
+        h1 {
+            font-size: 1.5rem; color: var(--text-color-dark);
+            margin: 0 0 15px 0; flex-shrink: 0;
+        }
+        .camera-view {
+            position: relative; aspect-ratio: 1 / 1; width: 95%;
+            max-height: 95%; max-width: 500px;
+            border: 1px solid var(--border-color); border-radius: 24px;
+            box-shadow: 0 8px 25px rgba(0,0,0,0.1);
+            overflow: hidden; background-color: #333;
+            display: flex; justify-content: center; align-items: center;
+        }
+        #initial-loader { color: var(--text-color-light); font-size: 1.2em; text-align: center; }
+        video {
+            position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+            object-fit: cover; display: none;
+        }
+        #swipe-container {
+            position: absolute; top: 0; left: 0; width: 100%; height: 100%; z-index: 20;
+            pointer-events: none; opacity: 0;
+            transition: opacity 0.3s ease;
+        }
+        #swipe-container.interactive { pointer-events: auto; opacity: 1; }
+        #swipe-container.swiping #result-image { box-shadow: 0 10px 30px rgba(0,0,0,0.2); }
+        #result-image {
+            position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+            border-radius: 22px; display: none;
+            object-fit: cover;
+        }
+        .swipe-zone {
+            position: absolute; left: 0; width: 100%; height: 25%;
+            color: var(--text-color-light); display: flex; flex-direction: column;
+            justify-content: center; align-items: center; z-index: 15;
+            text-shadow: 0 1px 3px rgba(0,0,0,0.5); font-size: 1.1em;
+            cursor: pointer; user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent;
+        }
+        #swipe-container.interactive .swipe-zone { pointer-events: auto; }
+        #swipe-up-zone { top: 0; background: linear-gradient(to bottom, rgba(0,0,0,0.7) 0%, rgba(0,0,0,0) 100%); }
+        #swipe-down-zone { bottom: 0; background: linear-gradient(to top, rgba(0,0,0,0.7) 0%, rgba(0,0,0,0) 100%); }
+        .arrow { font-size: 2em; }
+        .controls {
+            width: 90%; max-width: 450px; height: 70px; position: relative;
+            display: flex; justify-content: center; align-items: center;
+            margin-bottom: 20px; flex-shrink: 0;
+        }
+        .control-button {
+            cursor: pointer; display: flex; justify-content: center; align-items: center;
+            user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent;
+            position: absolute;
+            transition: background-color 0.1s ease; /* ★変更点 */
+        }
+        /* ★変更点: :active時のtransformを削除 */
+        .shutter-button {
+            width: 70px; height: 70px; border-radius: 50%;
+            background-color: var(--text-color-light); border: 1px solid var(--border-color);
+            left: 50%; transform: translateX(-50%);
+        }
+        /* ★追加: 押した時に背景色を暗くする */
+        .shutter-button:active {
+            background-color: var(--button-active-bg);
+        }
+        #shutter-icon {
+            width: 60px; height: 60px; border-radius: 50%;
+            border: 3px solid var(--background-color);
+        }
+        #file-open-button {
+            left: 0; width: 50px; height: 50px; border-radius: 50%;
+            background-color: #e5e7eb; border: 1px solid var(--border-color);
+        }
+        /* ★追加: 押した時に背景色を暗くする */
+        #file-open-button:active {
+            background-color: #d1d5db; /* hover時より少し暗い色 */
+        }
+        #file-open-button svg { width: 28px; height: 28px; fill: var(--icon-color); }
+        #loader {
+            position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
+            color: var(--text-color-light); font-size: 1.5em; z-index: 25;
+            background-color: rgba(0,0,0,0.7); padding: 20px; border-radius: 12px; display: none;
+        }
+        .hidden { display: none !important; }
+    </style>
+</head>
+<body>
+    <div class="app-container">
+        <div class="main-content">
+            <h1>仮付け良否判定カメラ</h1>
+            <div class="camera-view">
+                <div id="initial-loader">AIモデルを<br>読み込んでいます...</div>
+                <video id="video" autoplay playsinline muted></video>
+                <div id="swipe-container">
+                    <img id="result-image" />
+                    <div id="swipe-up-zone" class="swipe-zone">
+                        <div class="arrow">↑</div><div>上にスワイプして戻る</div>
+                    </div>
+                    <div id="swipe-down-zone" class="swipe-zone">
+                        <div>下にスワイプして保存</div><div class="arrow">↓</div>
+                    </div>
+                </div>
+                <div id="loader">検出中...</div>
+            </div>
+        </div>
+        <div class="controls">
+            <div id="file-open-button" class="control-button">
+                <svg viewBox="0 0 24 24"><path d="M6.5,9.5l3.5-3.5l3.5,3.5L17,9.5L12,4.5L6.5,9.5z M18,11.5c0-0.8-0.7-1.5-1.5-1.5H15v2h1.5 c0.3,0,0.5,0.2,0.5,0.5v5c0,0.3-0.2,0.5-0.5,0.5H7.5C7.2,18.5,7,18.3,7,18v-5c0-0.3,0.2-0.5,0.5-0.5H9v-2H7.5 c-0.8,0-1.5,0.7-1.5,1.5v5c0,0.8,0.7,1.5,1.5,1.5h9c0.8,0,1.5-0.7,1.5-1.5V11.5z"></path></svg>
+            </div>
+            <input type="file" id="file-input" class="hidden" accept="image/*">
+            <div id="shutter-button" class="control-button shutter-button">
+                <div id="shutter-icon"></div>
+            </div>
+        </div>
+    </div>
+
+    <script src="https://cdn.jsdelivr.net/npm/onnxruntime-web/dist/ort.min.js"></script>
+    <script>
+        // JavaScript部分は変更ありません
+        const MODEL_PATH = 'best.onnx';
+        const CLASS_NAMES = ['OK', 'NG'];
+
+        const video = document.getElementById('video');
+        const resultImage = document.getElementById('result-image');
+        const shutterButton = document.getElementById('shutter-button');
+        const fileOpenButton = document.getElementById('file-open-button');
+        const fileInput = document.getElementById('file-input');
+        const loader = document.getElementById('loader');
+        const initialLoader = document.getElementById('initial-loader');
+        const swipeContainer = document.getElementById('swipe-container');
+        const swipeUpZone = document.getElementById('swipe-up-zone');
+        const swipeDownZone = document.getElementById('swipe-down-zone');
+
+        let session;
+        let videoStream = null;
+        let appState = 'loading';
+        let touchStartY = 0, isSwiping = false, currentTranslateY = 0;
+        
+        async function main() {
+            try {
+                initialLoader.classList.remove('hidden');
+                session = await ort.InferenceSession.create(MODEL_PATH, { executionProviders: ['webgl', 'wasm'] });
+                await startLiveCamera();
+            } catch (e) { console.error(e); initialLoader.textContent = "エラーが発生しました"; alert("エラー: " + e.message); }
+        }
+        
+        async function startLiveCamera() {
+            if (videoStream) {
+                videoStream.getTracks().forEach(track => track.stop());
+            }
+            initialLoader.innerHTML = "カメラを<br>準備しています...";
+            initialLoader.classList.remove('hidden');
+            video.style.display = 'none';
+            appState = 'loading';
+
+            try {
+                videoStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment', width: { ideal: 1920 }, height: { ideal: 1080 } } });
+                video.srcObject = videoStream;
+                await video.play();
+                
+                initialLoader.classList.add('hidden');
+                video.style.display = 'block';
+                appState = 'live_camera';
+            } catch (e) {
+                console.error("Camera start failed:", e);
+                initialLoader.textContent = "カメラの起動に失敗しました。";
+            }
+        }
+
+        shutterButton.onclick = async () => {
+            if (appState !== 'live_camera') return;
+            appState = 'processing';
+            
+            const tempCanvas = document.createElement('canvas');
+            tempCanvas.width = video.videoWidth; tempCanvas.height = video.videoHeight;
+            const tempCtx = tempCanvas.getContext('2d');
+            tempCtx.drawImage(video, 0, 0, video.videoWidth, video.videoHeight);
+            
+            video.style.display = 'none';
+            loader.style.display = 'block';
+
+            const detections = await runInference(tempCanvas);
+            if (detections) {
+                drawDetections(tempCtx, detections, tempCanvas.width, tempCanvas.height);
+            }
+            
+            resultImage.src = tempCanvas.toDataURL();
+            resultImage.style.display = 'block';
+            loader.style.display = 'none';
+            swipeContainer.classList.add('interactive');
+            appState = 'frozen_result';
+        };
+
+        fileOpenButton.onclick = () => {
+            if (appState !== 'live_camera') return;
+            fileInput.click();
+        };
+        
+        fileInput.onchange = (e) => {
+            const file = e.target.files[0];
+            if (file) handleImageFile(file);
+            fileInput.value = '';
+        };
+
+        function handleImageFile(file) {
+            if (videoStream) {
+                videoStream.getTracks().forEach(track => track.stop());
+                videoStream = null;
+            }
+            const img = new Image();
+            img.onload = async () => {
+                appState = 'processing';
+                
+                const tempCanvas = document.createElement('canvas');
+                tempCanvas.width = img.width; tempCanvas.height = img.height;
+                const tempCtx = tempCanvas.getContext('2d');
+                tempCtx.drawImage(img, 0, 0);
+                
+                initialLoader.classList.add('hidden');
+                video.style.display = 'none';
+                loader.style.display = 'block';
+                
+                const detections = await runInference(tempCanvas);
+                if (detections) drawDetections(tempCtx, detections, tempCanvas.width, tempCanvas.height);
+                
+                resultImage.src = tempCanvas.toDataURL();
+                resultImage.style.display = 'block';
+                loader.style.display = 'none';
+                swipeContainer.classList.add('interactive');
+                appState = 'frozen_result';
+            };
+            img.src = URL.createObjectURL(file);
+        }
+
+        function internalReset() {
+            resultImage.style.display = 'none';
+            resultImage.src = '';
+            swipeContainer.classList.remove('interactive', 'swiping');
+            resultImage.style.transform = 'translateY(0px)';
+            resultImage.style.transition = 'none';
+            startLiveCamera();
+        }
+        
+        function handleSwipeUp() {
+            if (appState !== 'frozen_result') return;
+            appState = 'animating';
+            resultImage.style.transition = 'transform 0.3s ease-out';
+            resultImage.style.transform = 'translateY(-100%)';
+            resultImage.addEventListener('transitionend', internalReset, { once: true });
+        }
+        function handleSwipeDown() {
+            if (appState !== 'frozen_result') return;
+            appState = 'animating';
+            resultImage.style.transition = 'transform 0.3s ease-out';
+            resultImage.style.transform = 'translateY(100%)';
+            resultImage.addEventListener('transitionend', () => { downloadResult(); internalReset(); }, { once: true });
+        }
+        
+        swipeUpZone.onclick = handleSwipeUp;
+        swipeDownZone.onclick = handleSwipeDown;
+        swipeContainer.addEventListener('touchstart', (e) => {
+            if (appState !== 'frozen_result') return;
+            isSwiping = true; touchStartY = e.touches[0].clientY;
+            resultImage.style.transition = 'none'; swipeContainer.classList.add('swiping');
+        }, { passive: true });
+        swipeContainer.addEventListener('touchmove', (e) => {
+            if (!isSwiping) return;
+            currentTranslateY = e.touches[0].clientY - touchStartY;
+            resultImage.style.transform = `translateY(${currentTranslateY}px)`;
+        }, { passive: true });
+        swipeContainer.addEventListener('touchend', () => {
+            if (!isSwiping) return;
+            isSwiping = false; swipeContainer.classList.remove('swiping');
+            const swipeThreshold = resultImage.offsetHeight * 0.25;
+            if (currentTranslateY < -swipeThreshold) handleSwipeUp();
+            else if (currentTranslateY > swipeThreshold) handleSwipeDown();
+            else { resultImage.style.transition = 'transform 0.3s ease-out'; resultImage.style.transform = 'translateY(0px)'; }
+            currentTranslateY = 0;
+        });
+
+        function downloadResult() {
+            const link = document.createElement('a');
+            link.download = `tackweld-result-${Date.now()}.png`;
+            link.href = resultImage.src;
+            link.click();
+        }
+        
+        async function runInference(sourceElement) {
+            const modelWidth = 640, modelHeight = 640;
+            const tempCanvas = document.createElement('canvas'); tempCanvas.width = modelWidth; tempCanvas.height = modelHeight;
+            const tempCtx = tempCanvas.getContext('2d');
+            tempCtx.drawImage(sourceElement, 0, 0, modelWidth, modelHeight);
+            const imageData = tempCtx.getImageData(0, 0, modelWidth, modelHeight);
+            const float32Data = new Float32Array(3 * modelWidth * modelHeight);
+            for (let i = 0, j = 0; i < imageData.data.length; i += 4, j++) {
+                float32Data[j] = imageData.data[i] / 255.0;
+                float32Data[j + modelWidth * modelHeight] = imageData.data[i + 1] / 255.0;
+                float32Data[j + 2 * modelWidth * modelHeight] = imageData.data[i + 2] / 255.0;
+            }
+            const inputTensor = new ort.Tensor('float32', float32Data, [1, 3, modelHeight, modelWidth]);
+            const results = await session.run({ images: inputTensor });
+            return extractDetectionsFromOutput(results.output0.data, 0.45, 0.25);
+        }
+        function extractDetectionsFromOutput(data, iou_threshold, conf_threshold) {
+            let boxes = [];
+            const stride = CLASS_NAMES.length + 5;
+            for (let i = 0; i < 25200; ++i) {
+                const conf = data[i * stride + 4];
+                if (conf < conf_threshold) continue;
+                let max_prob = 0, class_id = -1;
+                for (let j = 0; j < CLASS_NAMES.length; j++) {
+                    const prob = data[i * stride + 5 + j];
+                    if (prob > max_prob) { max_prob = prob; class_id = j; }
+                }
+                if (max_prob > 0) {
+                    const [x_center, y_center, w, h] = data.slice(i * stride, i * stride + 4);
+                    boxes.push({ class_id, score: conf * max_prob, box: [x_center - w / 2, y_center - h / 2, w, h] });
+                }
+            }
+            boxes.sort((a, b) => b.score - a.score);
+            const result = [];
+            while (boxes.length > 0) {
+                result.push(boxes.shift());
+                const iou = (boxA, boxB) => {
+                    const xA = Math.max(boxA[0], boxB[0]), yA = Math.max(boxA[1], boxB[1]);
+                    const xB = Math.min(boxA[0] + boxA[2], boxB[0] + boxB[2]), yB = Math.min(boxA[1] + boxA[3], boxB[1] + boxB[3]);
+                    const interArea = Math.max(0, xB - xA) * Math.max(0, yB - yA);
+                    if (interArea === 0) return 0;
+                    return interArea / (boxA[2] * boxA[3] + boxB[2] * boxB[3] - interArea);
+                };
+                boxes = boxes.filter(box => iou(result[result.length - 1].box, box.box) < iou_threshold);
+            }
+            return result;
+        }
+        function drawDetections(targetCtx, detections, sourceWidth, sourceHeight) {
+            const modelWidth = 640, modelHeight = 640;
+            const scaleX = sourceWidth / modelWidth, scaleY = sourceHeight / modelHeight;
+            detections.forEach(({ box, class_id, score }) => {
+                let [x, y, w, h] = [box[0] * scaleX, box[1] * scaleY, box[2] * scaleX, box[3] * scaleY];
+                const label = `${CLASS_NAMES[class_id]} (${(score * 100).toFixed(1)}%)`;
+                const color = CLASS_NAMES[class_id] === 'OK' ? '#3498db' : '#e74c3c';
+                targetCtx.strokeStyle = color; targetCtx.lineWidth = Math.max(3, targetCtx.canvas.width / 200);
+                targetCtx.strokeRect(x, y, w, h);
+                const fontSize = Math.max(16, targetCtx.canvas.width / 40);
+                targetCtx.font = `bold ${fontSize}px sans-serif`;
+                const textWidth = targetCtx.measureText(label).width;
+                const textHeight = fontSize * 1.4;
+                let rectX = x, textX = x + 4;
+                if (x + textWidth + 8 > targetCtx.canvas.width) { rectX = x + w - textWidth - 8; textX = rectX + 4; }
+                let rectY = y - textHeight;
+                if (rectY < 0) { rectY = y; }
+                targetCtx.fillStyle = color; targetCtx.fillRect(rectX, rectY, textWidth + 8, textHeight);
+                targetCtx.fillStyle = '#ffffff'; targetCtx.fillText(label, textX, rectY + fontSize);
+            });
+        }
+        
+        main();
+    </script>
+</body>
+</html>
