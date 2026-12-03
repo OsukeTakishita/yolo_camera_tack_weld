@@ -50,3 +50,7 @@
 - カメラ利用にはブラウザーとOSのカメラ権限が必要です。
 - CDNに接続できない環境では、ONNX Runtime Webを読み込めません。
 - モデルの配布条件と利用権限を確認してください。
+
+## ライセンス
+
+同梱の学習済みモデル（Ultralytics YOLOv5 / YOLOv8 / YOLO11）は AGPL-3.0、実行時に読み込む ONNX Runtime Web は MIT License です。詳細は [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) と `licenses/` フォルダーを見てください。
