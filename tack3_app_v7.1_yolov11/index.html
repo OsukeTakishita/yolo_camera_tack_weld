@@ -137,7 +137,7 @@
     <script src="https://cdn.jsdelivr.net/npm/onnxruntime-web/dist/ort.min.js"></script>
     <script>
         const MODEL_PATH = 'best.onnx';
-        const CLASS_NAMES = ['OK', 'NG'];
+        const CLASS_NAMES = ['OK', 'WARNING', 'NG'];
 
         const video = document.getElementById('video');
         const resultImage = document.getElementById('result-image');
@@ -362,7 +362,7 @@
             detections.forEach(({ box, class_id, score }) => {
                 let [x, y, w, h] = [box[0] * scaleX, box[1] * scaleY, box[2] * scaleX, box[3] * scaleY];
                 const label = `${CLASS_NAMES[class_id]} (${(score * 100).toFixed(1)}%)`;
-                const color = CLASS_NAMES[class_id] === 'OK' ? '#3498db' : '#e74c3c';
+                const color = CLASS_NAMES[class_id] === 'OK' ? '#3498db' : (CLASS_NAMES[class_id] === 'WARNING' ? '#f39c12' : '#e74c3c');
                 targetCtx.strokeStyle = color; targetCtx.lineWidth = Math.max(3, targetCtx.canvas.width / 200);
                 targetCtx.strokeRect(x, y, w, h);
                 const fontSize = Math.max(16, targetCtx.canvas.width / 40);
