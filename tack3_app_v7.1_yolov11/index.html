@@ -138,6 +138,8 @@
     <script>
         const MODEL_PATH = 'best.onnx';
         const CLASS_NAMES = ['OK', 'WARNING', 'NG'];
+        // クラス1 'worning' は学習データに実績ゼロ（名前だけの定義）のため判定から除外する（2026-12-04 実データ検証済み）
+        const DISABLED_CLASS_IDS = [1];
 
         const video = document.getElementById('video');
         const resultImage = document.getElementById('result-image');
@@ -328,6 +330,7 @@
                 let max_prob = 0;
                 let class_id = -1;
                 for(let i = 0; i < num_classes; i++) {
+                    if (DISABLED_CLASS_IDS.includes(i)) continue;
                     if (class_probs[i] > max_prob) {
                         max_prob = class_probs[i];
                         class_id = i;
